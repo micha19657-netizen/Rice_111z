@@ -1,0 +1,77 @@
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+
+import torch
+
+from src.config import load_config
+from src.data import build_dataloaders
+from src.engine import evaluate
+from src.losses import build_criterion
+from src.model import build_model
+from src.utils import resolve_device, save_eval_artifacts
+
+
+def parse_args():
+    parser = argparse.ArgumentParser(description="Evaluate a checkpoint on val/test split.")
+    parser.add_argument("--config", type=str, default="configs/baseline_224.yaml", help="Path to YAML config.")
+    parser.add_argument("--checkpoint", type=str, required=True, help="Path to checkpoint file.")
+    parser.add_argument("--split", type=str, default="test", choices=["val", "test"], help="Evaluation split.")
+    parser.add_argument("--data_root", type=str, default=None, help="Optional override for data.data_root.")
+    parser.add_argument("--output_dir", type=str, default=None, help="Where to save metrics/report/cm artifacts.")
+    return parser.parse_args()
+
+
+def main():
+    args = parse_args()
+    config = load_config(args.config)
+    # 评估阶段支持临时覆盖数据根目录，避免改动原配置文件。
+    if args.data_root is not None:
+        config.data.data_root = args.data_root
+
+    device = resolve_device(config.train.device)
+    # 仍按既有 split 目录读取，保持与训练阶段一致的数据边界。
+    data_bundle = build_dataloaders(config)
+
+    model, backend = build_model(
+        backbone_name=config.model.backbone,
+        num_classes=config.data.num_classes,
+        pretrained=False,
+    )
+    model = model.to(device)
+    criterion = build_criterion(config).to(device)
+
+    ckpt_path = Path(args.checkpoint)
+    checkpoint = torch.load(ckpt_path, map_location=device)
+    model.load_state_dict(checkpoint["model_state_dict"])
+
+    metrics = evaluate(
+        model=model,
+        loader=data_bundle.loaders[args.split],
+        criterion=criterion,
+        device=device,
+        class_names=data_bundle.class_names,
+    )
+
+    if args.output_dir is not None:
+        out_dir = Path(args.output_dir)
+    else:
+        # 默认落到实验目录下 metrics，便于和 train.py 产物集中管理。
+        out_dir = ckpt_path.parent.parent / "metrics"
+
+    save_eval_artifacts(metrics, data_bundle.class_names, out_dir, prefix=f"{args.split}_eval")
+
+    print(f"[Info] Device: {device}")
+    print(f"[Info] Model backend at eval time: {backend}")
+    print(
+        f"[{args.split}] "
+        f"loss={metrics['loss']:.5f}, "
+        f"accuracy={metrics['accuracy']:.5f}, "
+        f"macro_f1={metrics['macro_f1']:.5f}"
+    )
+    print(f"[Info] Artifacts saved to: {out_dir.resolve()}")
+
+
+if __name__ == "__main__":
+    main()

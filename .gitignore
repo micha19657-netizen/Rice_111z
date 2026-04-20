@@ -1,0 +1,21 @@
+# Python cache
+__pycache__/
+*.pyc
+
+# Virtual env
+.venv/
+
+# IDE
+.idea/
+
+# Experiment outputs
+experiments/
+checkpoints/
+runs/
+*.pth
+*.pt
+
+# Logs and tool caches
+*.log
+.pytest_cache/
+.mypy_cache/
