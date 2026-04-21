@@ -29,6 +29,7 @@ data:
 model:
   backbone: resnetrs50
   pretrained: true
+  allow_fallback: false
 
 train:
   epochs: 30
@@ -40,4 +41,4 @@ train:
   device: cuda
 
 evaluate:
-  run_test_after_train: true
+  run_test_after_train: false

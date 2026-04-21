@@ -50,6 +50,7 @@ class DataConfig:
 class ModelConfig:
     backbone: str = "resnetrs50"
     pretrained: bool = True
+    allow_fallback: bool = False
 
 
 @dataclass
@@ -65,7 +66,7 @@ class TrainConfig:
 
 @dataclass
 class EvaluateConfig:
-    run_test_after_train: bool = True
+    run_test_after_train: bool = False
 
 
 @dataclass

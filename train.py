@@ -68,6 +68,7 @@ def main():
         backbone_name=config.model.backbone,
         num_classes=config.data.num_classes,
         pretrained=config.model.pretrained,
+        allow_fallback=config.model.allow_fallback,
     )
     model = model.to(device)
     print(f"[Info] Model backend: {backend}")

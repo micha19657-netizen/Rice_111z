@@ -1,4 +1,4 @@
-from __future__ import annotations
+﻿from __future__ import annotations
 
 from typing import Tuple
 
@@ -45,7 +45,12 @@ def _build_torchvision_resnet50(pretrained: bool):
     return backbone, feature_dim
 
 
-def build_model(backbone_name: str, num_classes: int, pretrained: bool = True) -> Tuple[nn.Module, str]:
+def build_model(
+    backbone_name: str,
+    num_classes: int,
+    pretrained: bool = True,
+    allow_fallback: bool = False,
+) -> Tuple[nn.Module, str]:
     """
     Returns:
       model: classifier model
@@ -59,8 +64,15 @@ def build_model(backbone_name: str, num_classes: int, pretrained: bool = True) -
         # 优先使用实验设定的 ResNetRS50。
         encoder, feature_dim = _build_timm_resnetrs50(pretrained=pretrained)
         backend = "timm/resnetrs50"
-    except Exception:
-        # 兼容性回退: 若环境缺少 timm 或不支持 resnetrs50，则退回 torchvision resnet50。
+    except Exception as exc:
+        if not allow_fallback:
+            raise RuntimeError(
+                "Failed to build timm/resnetrs50. "
+                "Please install/verify `timm` (e.g., `pip install timm`) "
+                "or set `model.allow_fallback: true` in config to enable torchvision fallback."
+            ) from exc
+
+        # 仅在显式允许时才回退到 torchvision/resnet50。
         encoder, feature_dim = _build_torchvision_resnet50(pretrained=pretrained)
         backend = "torchvision/resnet50_fallback"
 

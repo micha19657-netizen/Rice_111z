@@ -38,6 +38,7 @@ def main():
         backbone_name=config.model.backbone,
         num_classes=config.data.num_classes,
         pretrained=False,
+        allow_fallback=config.model.allow_fallback,
     )
     model = model.to(device)
     criterion = build_criterion(config).to(device)

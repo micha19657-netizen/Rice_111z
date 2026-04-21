@@ -1,8 +1,8 @@
-torch
-torchvision
-timm
-scikit-learn
-PyYAML
-matplotlib
-numpy
+torch>=2.2,<2.5
+torchvision>=0.17,<0.20
+timm>=0.9.12,<1.1
+scikit-learn>=1.3,<1.6
+PyYAML>=6.0.1,<7
+matplotlib>=3.8,<3.10
+numpy>=1.24,<2.0
 

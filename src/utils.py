@@ -1,4 +1,4 @@
-from __future__ import annotations
+﻿from __future__ import annotations
 
 import csv
 import json
@@ -7,9 +7,13 @@ from datetime import datetime
 from pathlib import Path
 from typing import Dict, List
 
-import matplotlib.pyplot as plt
+import matplotlib
 import numpy as np
 import torch
+
+# 使用无界面的绘图后端，确保脚本/服务器环境也能稳定保存图像。
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
 
 
 def set_seed(seed: int) -> None:
@@ -19,6 +23,10 @@ def set_seed(seed: int) -> None:
     torch.manual_seed(seed)
     if torch.cuda.is_available():
         torch.cuda.manual_seed_all(seed)
+
+    # cudnn 采用确定性设置，避免同配置重复训练结果漂移。
+    torch.backends.cudnn.deterministic = True
+    torch.backends.cudnn.benchmark = False
 
 
 def resolve_device(device_str: str) -> torch.device:
