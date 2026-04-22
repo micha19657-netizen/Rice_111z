@@ -19,6 +19,8 @@ def parse_args():
     parser.add_argument("--checkpoint", type=str, required=True, help="Path to checkpoint file.")
     parser.add_argument("--split", type=str, default="test", choices=["val", "test"], help="Evaluation split.")
     parser.add_argument("--data_root", type=str, default=None, help="Optional override for data.data_root.")
+    parser.add_argument("--resolution", type=int, default=None, help="Optional override for data.resolution.")
+    parser.add_argument("--input_size", type=int, default=None, help="Optional override for data.input_size.")
     parser.add_argument("--output_dir", type=str, default=None, help="Where to save metrics/report/cm artifacts.")
     return parser.parse_args()
 
@@ -29,6 +31,27 @@ def main():
     # 评估阶段支持临时覆盖数据根目录，避免改动原配置文件。
     if args.data_root is not None:
         config.data.data_root = args.data_root
+
+    resolution_overridden = args.resolution is not None
+    input_size_overridden = args.input_size is not None
+
+    if resolution_overridden and input_size_overridden and args.resolution != args.input_size:
+        raise ValueError(
+            f"resolution ({args.resolution}) and input_size ({args.input_size}) must be equal in baseline mode."
+        )
+
+    if resolution_overridden:
+        config.data.resolution = args.resolution
+        config.data.input_size = args.resolution
+    elif input_size_overridden:
+        config.data.input_size = args.input_size
+        config.data.resolution = args.input_size
+
+    if config.data.resolution != config.data.input_size:
+        raise ValueError(
+            f"Config mismatch: data.resolution={config.data.resolution} "
+            f"!= data.input_size={config.data.input_size}."
+        )
 
     device = resolve_device(config.train.device)
     # 仍按既有 split 目录读取，保持与训练阶段一致的数据边界。

@@ -23,6 +23,9 @@ def parse_args():
     parser = argparse.ArgumentParser(description="Train minimal baseline for rice growth stage classification.")
     parser.add_argument("--config", type=str, default="configs/baseline_224.yaml", help="Path to YAML config.")
     parser.add_argument("--data_root", type=str, default=None, help="Optional override for data.data_root.")
+    parser.add_argument("--resolution", type=int, default=None, help="Optional override for data.resolution.")
+    parser.add_argument("--input_size", type=int, default=None, help="Optional override for data.input_size.")
+    parser.add_argument("--experiment_name", type=str, default=None, help="Optional override for experiment.name.")
     parser.add_argument(
         "--run_test_after_train",
         type=str,
@@ -40,6 +43,33 @@ def main():
     # 允许通过命令行覆盖关键配置，便于同一代码复用到不同机器/路径。
     if args.data_root is not None:
         config.data.data_root = args.data_root
+
+    resolution_overridden = args.resolution is not None
+    input_size_overridden = args.input_size is not None
+
+    if resolution_overridden and input_size_overridden and args.resolution != args.input_size:
+        raise ValueError(
+            f"resolution ({args.resolution}) and input_size ({args.input_size}) must be equal in baseline mode."
+        )
+
+    if resolution_overridden:
+        config.data.resolution = args.resolution
+        config.data.input_size = args.resolution
+    elif input_size_overridden:
+        config.data.input_size = args.input_size
+        config.data.resolution = args.input_size
+
+    if config.data.resolution != config.data.input_size:
+        raise ValueError(
+            f"Config mismatch: data.resolution={config.data.resolution} "
+            f"!= data.input_size={config.data.input_size}."
+        )
+
+    if args.experiment_name is not None:
+        config.experiment.name = args.experiment_name
+    elif resolution_overridden or input_size_overridden:
+        config.experiment.name = f"baseline_resnetrs50_res{config.data.resolution}"
+
     if args.run_test_after_train is not None:
         config.evaluate.run_test_after_train = args.run_test_after_train.lower() == "true"
 
