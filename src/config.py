@@ -1,4 +1,4 @@
-from __future__ import annotations
+﻿from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -15,10 +15,11 @@ else:
 
 @dataclass
 class ExperimentConfig:
-    name: str = "baseline_resnetrs50_224"
+    name: str = "baseline_resnetrs50_res224"
     output_root: str = "./experiments"
     seed: int = 42
     mode: str = "baseline"
+    sigma: float = 0.0
 
 
 @dataclass
@@ -112,4 +113,3 @@ def save_config(config: Config, path: str | Path) -> None:
     out_path.parent.mkdir(parents=True, exist_ok=True)
     with out_path.open("w", encoding="utf-8") as f:
         yaml.safe_dump(config.to_dict(), f, sort_keys=False, allow_unicode=False)
-

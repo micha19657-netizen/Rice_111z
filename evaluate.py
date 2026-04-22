@@ -1,4 +1,4 @@
-from __future__ import annotations
+﻿from __future__ import annotations
 
 import argparse
 from pathlib import Path
@@ -13,7 +13,7 @@ from src.model import build_model
 from src.utils import resolve_device, save_eval_artifacts
 
 
-def parse_args():
+def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Evaluate a checkpoint on val/test split.")
     parser.add_argument("--config", type=str, default="configs/baseline_res224.yaml", help="Path to YAML config.")
     parser.add_argument("--checkpoint", type=str, required=True, help="Path to checkpoint file.")
@@ -21,14 +21,23 @@ def parse_args():
     parser.add_argument("--data_root", type=str, default=None, help="Optional override for data.data_root.")
     parser.add_argument("--resolution", type=int, default=None, help="Optional override for data.resolution.")
     parser.add_argument("--input_size", type=int, default=None, help="Optional override for data.input_size.")
+    parser.add_argument(
+        "--mode",
+        type=str,
+        default=None,
+        choices=["baseline", "noise_only"],
+        help="Optional override for experiment.mode.",
+    )
+    parser.add_argument("--sigma", type=float, default=None, help="Optional override for experiment.sigma.")
     parser.add_argument("--output_dir", type=str, default=None, help="Where to save metrics/report/cm artifacts.")
     return parser.parse_args()
 
 
-def main():
+def main() -> None:
     args = parse_args()
     config = load_config(args.config)
-    # 评估阶段支持临时覆盖数据根目录，避免改动原配置文件。
+
+    # 评估阶段允许临时覆盖数据路径，不需要改动配置文件。
     if args.data_root is not None:
         config.data.data_root = args.data_root
 
@@ -37,7 +46,7 @@ def main():
 
     if resolution_overridden and input_size_overridden and args.resolution != args.input_size:
         raise ValueError(
-            f"resolution ({args.resolution}) and input_size ({args.input_size}) must be equal in baseline mode."
+            f"resolution ({args.resolution}) and input_size ({args.input_size}) must be equal."
         )
 
     if resolution_overridden:
@@ -53,8 +62,21 @@ def main():
             f"!= data.input_size={config.data.input_size}."
         )
 
+    if args.mode is not None:
+        config.experiment.mode = args.mode
+    if args.sigma is not None:
+        config.experiment.sigma = args.sigma
+
+    if config.experiment.mode not in {"baseline", "noise_only"}:
+        raise ValueError(
+            "This evaluate entry supports only mode in {'baseline', 'noise_only'}. "
+            f"Got mode={config.experiment.mode}"
+        )
+    if config.experiment.sigma < 0:
+        raise ValueError(f"experiment.sigma must be >= 0, got {config.experiment.sigma}")
+
     device = resolve_device(config.train.device)
-    # 仍按既有 split 目录读取，保持与训练阶段一致的数据边界。
+    # 评估依然从现有 split 目录读取，保持和训练边界一致。
     data_bundle = build_dataloaders(config)
 
     model, backend = build_model(
@@ -81,7 +103,6 @@ def main():
     if args.output_dir is not None:
         out_dir = Path(args.output_dir)
     else:
-        # 默认落到实验目录下 metrics，便于和 train.py 产物集中管理。
         out_dir = ckpt_path.parent.parent / "metrics"
 
     save_eval_artifacts(metrics, data_bundle.class_names, out_dir, prefix=f"{args.split}_eval")

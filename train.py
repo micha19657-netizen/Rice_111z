@@ -1,4 +1,4 @@
-from __future__ import annotations
+﻿from __future__ import annotations
 
 import argparse
 
@@ -19,12 +19,20 @@ from src.utils import (
 )
 
 
-def parse_args():
-    parser = argparse.ArgumentParser(description="Train minimal baseline for rice growth stage classification.")
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Train baseline/noise_only for rice growth stage classification.")
     parser.add_argument("--config", type=str, default="configs/baseline_res224.yaml", help="Path to YAML config.")
     parser.add_argument("--data_root", type=str, default=None, help="Optional override for data.data_root.")
     parser.add_argument("--resolution", type=int, default=None, help="Optional override for data.resolution.")
     parser.add_argument("--input_size", type=int, default=None, help="Optional override for data.input_size.")
+    parser.add_argument(
+        "--mode",
+        type=str,
+        default=None,
+        choices=["baseline", "noise_only"],
+        help="Optional override for experiment.mode.",
+    )
+    parser.add_argument("--sigma", type=float, default=None, help="Optional override for experiment.sigma.")
     parser.add_argument("--experiment_name", type=str, default=None, help="Optional override for experiment.name.")
     parser.add_argument(
         "--run_test_after_train",
@@ -36,11 +44,15 @@ def parse_args():
     return parser.parse_args()
 
 
-def main():
+def _format_sigma_for_name(sigma: float) -> str:
+    return f"{sigma:g}"
+
+
+def main() -> None:
     args = parse_args()
     config = load_config(args.config)
 
-    # 允许通过命令行覆盖关键配置，便于同一代码复用到不同机器/路径。
+    # 支持命令行覆盖，便于同一套代码在不同实验条件下复用。
     if args.data_root is not None:
         config.data.data_root = args.data_root
 
@@ -49,7 +61,7 @@ def main():
 
     if resolution_overridden and input_size_overridden and args.resolution != args.input_size:
         raise ValueError(
-            f"resolution ({args.resolution}) and input_size ({args.input_size}) must be equal in baseline mode."
+            f"resolution ({args.resolution}) and input_size ({args.input_size}) must be equal."
         )
 
     if resolution_overridden:
@@ -65,18 +77,33 @@ def main():
             f"!= data.input_size={config.data.input_size}."
         )
 
+    mode_overridden = args.mode is not None
+    sigma_overridden = args.sigma is not None
+
+    if mode_overridden:
+        config.experiment.mode = args.mode
+    if sigma_overridden:
+        config.experiment.sigma = args.sigma
+
+    if config.experiment.mode not in {"baseline", "noise_only"}:
+        raise ValueError(
+            "This training entry supports only mode in {'baseline', 'noise_only'}. "
+            f"Got mode={config.experiment.mode}"
+        )
+    if config.experiment.sigma < 0:
+        raise ValueError(f"experiment.sigma must be >= 0, got {config.experiment.sigma}")
+
     if args.experiment_name is not None:
         config.experiment.name = args.experiment_name
-    elif resolution_overridden or input_size_overridden:
-        config.experiment.name = f"baseline_resnetrs50_res{config.data.resolution}"
+    elif mode_overridden or sigma_overridden or resolution_overridden or input_size_overridden:
+        if config.experiment.mode == "noise_only":
+            sigma_name = _format_sigma_for_name(config.experiment.sigma)
+            config.experiment.name = f"noise_only_res{config.data.resolution}_sigma{sigma_name}"
+        else:
+            config.experiment.name = f"baseline_resnetrs50_res{config.data.resolution}"
 
     if args.run_test_after_train is not None:
         config.evaluate.run_test_after_train = args.run_test_after_train.lower() == "true"
-
-    if config.experiment.mode != "baseline":
-        raise ValueError(
-            f"This training entry currently supports only baseline mode. Got mode={config.experiment.mode}"
-        )
 
     set_seed(config.experiment.seed)
     device = resolve_device(config.train.device)
@@ -89,7 +116,7 @@ def main():
     print(f"[Info] Device: {device}")
     print(f"[Info] AMP: {use_amp}")
 
-    # 仅从已给定的 train/val/test 目录读取，不在代码中重划分。
+    # 严格使用既定 train/val/test 划分，不在代码中重新划分数据。
     data_bundle = build_dataloaders(config)
     print(f"[Info] Classes ({len(data_bundle.class_names)}): {data_bundle.class_names}")
     print(f"[Info] Class mapping: {data_bundle.class_to_idx}")
@@ -117,7 +144,7 @@ def main():
     scaler = torch.amp.GradScaler("cuda", enabled=True) if use_amp else None
 
     best_f1 = float("-inf")
-    # 统一按验证集 Macro-F1 保存最优模型，和论文实验选择指标保持一致。
+    # best 始终按验证集 macro-f1 选择，和实验规则保持一致。
     best_ckpt_path = exp_dir / "checkpoints" / "best_by_val_macro_f1.pth"
     history = []
 
@@ -158,7 +185,6 @@ def main():
             f"val_macro_f1={val_metrics['macro_f1']:.5f}"
         )
 
-        # 只用 val_macro_f1 触发 best checkpoint 更新，不使用 train loss 选模。
         if val_metrics["macro_f1"] > best_f1:
             best_f1 = val_metrics["macro_f1"]
             checkpoint = {
@@ -197,7 +223,7 @@ def main():
     if not best_ckpt_path.exists():
         raise FileNotFoundError("Best checkpoint not found after training.")
 
-    # test 只做最终评估，不参与训练阶段的参数选择。
+    # test 仅用于最终评估，不参与本轮 sigma 参数筛选。
     ckpt = torch.load(best_ckpt_path, map_location=device)
     model.load_state_dict(ckpt["model_state_dict"])
     test_metrics = evaluate(

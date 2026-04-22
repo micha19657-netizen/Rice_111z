@@ -1,9 +1,10 @@
-from __future__ import annotations
+﻿from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, List
 
+import torch
 from torch.utils.data import DataLoader
 from torchvision import datasets, transforms
 
@@ -17,15 +18,43 @@ class DataBundle:
     class_to_idx: Dict[str, int]
 
 
-def build_transforms(input_size: int, mean: List[float], std: List[float]):
-    train_tf = transforms.Compose(
-        [
-            transforms.RandomResizedCrop(input_size, scale=(0.8, 1.0)),
-            transforms.RandomHorizontalFlip(p=0.5),
-            transforms.ToTensor(),
-            transforms.Normalize(mean=mean, std=std),
-        ]
-    )
+class AddGaussianNoise:
+    """对输入张量添加高斯噪声（仅用于训练阶段）。"""
+
+    def __init__(self, sigma: float) -> None:
+        if sigma < 0:
+            raise ValueError(f"sigma must be >= 0, got {sigma}")
+        self.sigma = sigma
+
+    def __call__(self, x: torch.Tensor) -> torch.Tensor:
+        if self.sigma == 0:
+            return x
+        noisy = x + torch.randn_like(x) * self.sigma
+        # 保持像素张量在合法范围，避免噪声导致异常值。
+        return torch.clamp(noisy, min=0.0, max=1.0)
+
+
+def build_transforms(
+    input_size: int,
+    mean: List[float],
+    std: List[float],
+    mode: str,
+    sigma: float,
+):
+    if mode not in {"baseline", "noise_only"}:
+        raise ValueError(f"Unsupported mode for data transforms: {mode}")
+
+    train_ops = [
+        transforms.RandomResizedCrop(input_size, scale=(0.8, 1.0)),
+        transforms.RandomHorizontalFlip(p=0.5),
+        transforms.ToTensor(),
+    ]
+    # 只在 noise_only 的训练输入上加噪；val/test 始终保持干净输入。
+    if mode == "noise_only":
+        train_ops.append(AddGaussianNoise(sigma))
+    train_ops.append(transforms.Normalize(mean=mean, std=std))
+
+    train_tf = transforms.Compose(train_ops)
     eval_tf = transforms.Compose(
         [
             transforms.Resize(int(input_size * 1.14)),
@@ -38,7 +67,7 @@ def build_transforms(input_size: int, mean: List[float], std: List[float]):
 
 
 def _check_split_dir(base_dir: Path, split: str) -> Path:
-    # 显式检查 train/val/test 目录，避免隐式回退或自动重划分。
+    # 显式检查 train/val/test 目录，避免误用或隐式重划分。
     split_dir = base_dir / split
     if not split_dir.exists():
         raise FileNotFoundError(f"Missing split directory: {split_dir}")
@@ -46,14 +75,14 @@ def _check_split_dir(base_dir: Path, split: str) -> Path:
 
 
 def _validate_classes(found_classes: List[str], expected_classes: List[str], expected_num: int) -> None:
-    # 先校验类别数量，防止少类/多类训练导致输出维度和标签不匹配。
+    # 先检查类别数量，防止模型输出维度与标签空间不一致。
     if len(found_classes) != expected_num:
         raise ValueError(
             f"Number of classes mismatch. Found {len(found_classes)} classes, expected {expected_num}."
         )
 
     if expected_classes:
-        # 再校验类别集合与顺序，防止同名不同索引导致标签错位。
+        # 再检查类别集合与顺序，防止标签索引错位导致指标失真。
         if set(found_classes) != set(expected_classes):
             raise ValueError(
                 "Class names mismatch.\n"
@@ -69,7 +98,7 @@ def _validate_classes(found_classes: List[str], expected_classes: List[str], exp
 
 
 def build_dataloaders(config: Config) -> DataBundle:
-    # 目录约定: {data_root}/{resolution}/{train|val|test}/{class_name}
+    # 固定目录规则：{data_root}/{resolution}/{train|val|test}/{class_name}
     base_dir = Path(config.data.data_root) / str(config.data.resolution)
     if not base_dir.exists():
         raise FileNotFoundError(f"Resolution directory does not exist: {base_dir}")
@@ -78,6 +107,8 @@ def build_dataloaders(config: Config) -> DataBundle:
         input_size=config.data.input_size,
         mean=config.data.mean,
         std=config.data.std,
+        mode=config.experiment.mode,
+        sigma=config.experiment.sigma,
     )
 
     train_dir = _check_split_dir(base_dir, "train")
@@ -89,7 +120,7 @@ def build_dataloaders(config: Config) -> DataBundle:
     test_ds = datasets.ImageFolder(root=str(test_dir), transform=eval_tf)
 
     _validate_classes(train_ds.classes, config.data.class_names, config.data.num_classes)
-    # 三个 split 的类别顺序必须一致，否则评估指标会失真。
+    # 三个 split 的类别定义必须一致。
     if train_ds.classes != val_ds.classes or train_ds.classes != test_ds.classes:
         raise ValueError("train/val/test class folders are not consistent.")
 
