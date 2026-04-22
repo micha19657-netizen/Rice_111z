@@ -15,7 +15,7 @@ from src.utils import resolve_device, save_eval_artifacts
 
 def parse_args():
     parser = argparse.ArgumentParser(description="Evaluate a checkpoint on val/test split.")
-    parser.add_argument("--config", type=str, default="configs/baseline_224.yaml", help="Path to YAML config.")
+    parser.add_argument("--config", type=str, default="configs/baseline_res224.yaml", help="Path to YAML config.")
     parser.add_argument("--checkpoint", type=str, required=True, help="Path to checkpoint file.")
     parser.add_argument("--split", type=str, default="test", choices=["val", "test"], help="Evaluation split.")
     parser.add_argument("--data_root", type=str, default=None, help="Optional override for data.data_root.")

@@ -17,8 +17,8 @@ data:
     - 4_Heading
     - 5_Filling
     - 6_Maturity
-  train_batch_size: 16
-  val_batch_size: 32
+  train_batch_size: 2
+  val_batch_size: 4
   num_workers: 4
   pin_memory: true
   mean: [0.485, 0.456, 0.406]

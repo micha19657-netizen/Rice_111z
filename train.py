@@ -21,7 +21,7 @@ from src.utils import (
 
 def parse_args():
     parser = argparse.ArgumentParser(description="Train minimal baseline for rice growth stage classification.")
-    parser.add_argument("--config", type=str, default="configs/baseline_224.yaml", help="Path to YAML config.")
+    parser.add_argument("--config", type=str, default="configs/baseline_res224.yaml", help="Path to YAML config.")
     parser.add_argument("--data_root", type=str, default=None, help="Optional override for data.data_root.")
     parser.add_argument("--resolution", type=int, default=None, help="Optional override for data.resolution.")
     parser.add_argument("--input_size", type=int, default=None, help="Optional override for data.input_size.")
