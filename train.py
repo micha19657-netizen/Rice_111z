@@ -84,7 +84,7 @@ def main():
         T_max=config.train.epochs,
         eta_min=config.train.min_lr,
     )
-    scaler = torch.cuda.amp.GradScaler(enabled=True) if use_amp else None
+    scaler = torch.amp.GradScaler("cuda", enabled=True) if use_amp else None
 
     best_f1 = float("-inf")
     # 统一按验证集 Macro-F1 保存最优模型，和论文实验选择指标保持一致。

@@ -16,7 +16,7 @@ def train_one_epoch(
     criterion: nn.Module,
     optimizer: torch.optim.Optimizer,
     device: torch.device,
-    scaler: Optional[torch.cuda.amp.GradScaler] = None,
+    scaler: Optional[torch.amp.GradScaler] = None,
     use_amp: bool = False,
 ) -> float:
     model.train()
@@ -29,7 +29,7 @@ def train_one_epoch(
 
         optimizer.zero_grad(set_to_none=True)
         # 仅在 CUDA + 配置开启时启用 AMP，CPU 路径保持普通精度。
-        autocast_ctx = torch.cuda.amp.autocast() if use_amp else nullcontext()
+        autocast_ctx = torch.amp.autocast("cuda") if use_amp else nullcontext()
         with autocast_ctx:
             logits = model(images)
             loss = criterion(logits, targets)
