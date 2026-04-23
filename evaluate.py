@@ -13,6 +13,9 @@ from src.model import build_model
 from src.utils import resolve_device, save_eval_artifacts
 
 
+_SUPPORTED_MODES = {"baseline", "noise_only", "noise_consistency"}
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Evaluate a checkpoint on val/test split.")
     parser.add_argument("--config", type=str, default="configs/baseline_res224.yaml", help="Path to YAML config.")
@@ -25,10 +28,16 @@ def parse_args() -> argparse.Namespace:
         "--mode",
         type=str,
         default=None,
-        choices=["baseline", "noise_only"],
+        choices=sorted(_SUPPORTED_MODES),
         help="Optional override for experiment.mode.",
     )
     parser.add_argument("--sigma", type=float, default=None, help="Optional override for experiment.sigma.")
+    parser.add_argument(
+        "--consistency_lambda",
+        type=float,
+        default=None,
+        help="Optional override for experiment.consistency_lambda.",
+    )
     parser.add_argument("--output_dir", type=str, default=None, help="Where to save metrics/report/cm artifacts.")
     return parser.parse_args()
 
@@ -66,14 +75,20 @@ def main() -> None:
         config.experiment.mode = args.mode
     if args.sigma is not None:
         config.experiment.sigma = args.sigma
+    if args.consistency_lambda is not None:
+        config.experiment.consistency_lambda = args.consistency_lambda
 
-    if config.experiment.mode not in {"baseline", "noise_only"}:
+    if config.experiment.mode not in _SUPPORTED_MODES:
         raise ValueError(
-            "This evaluate entry supports only mode in {'baseline', 'noise_only'}. "
+            "This evaluate entry supports mode in {'baseline', 'noise_only', 'noise_consistency'}. "
             f"Got mode={config.experiment.mode}"
         )
     if config.experiment.sigma < 0:
         raise ValueError(f"experiment.sigma must be >= 0, got {config.experiment.sigma}")
+    if config.experiment.consistency_lambda < 0:
+        raise ValueError(
+            f"experiment.consistency_lambda must be >= 0, got {config.experiment.consistency_lambda}"
+        )
 
     device = resolve_device(config.train.device)
     # 评估依然从现有 split 目录读取，保持和训练边界一致。

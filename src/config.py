@@ -20,6 +20,7 @@ class ExperimentConfig:
     seed: int = 42
     mode: str = "baseline"
     sigma: float = 0.0
+    consistency_lambda: float = 0.0
 
 
 @dataclass
@@ -80,7 +81,12 @@ class Config:
 
     @classmethod
     def from_dict(cls, raw: Dict[str, Any]) -> "Config":
-        exp = ExperimentConfig(**raw.get("experiment", {}))
+        exp_raw = dict(raw.get("experiment", {}))
+        # 兼容 YAML 中使用 lambda 作为键名的写法。
+        if "lambda" in exp_raw and "consistency_lambda" not in exp_raw:
+            exp_raw["consistency_lambda"] = exp_raw["lambda"]
+
+        exp = ExperimentConfig(**exp_raw)
         data = DataConfig(**raw.get("data", {}))
         model = ModelConfig(**raw.get("model", {}))
         train = TrainConfig(**raw.get("train", {}))

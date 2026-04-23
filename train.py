@@ -19,8 +19,11 @@ from src.utils import (
 )
 
 
+_SUPPORTED_MODES = {"baseline", "noise_only", "noise_consistency"}
+
+
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Train baseline/noise_only for rice growth stage classification.")
+    parser = argparse.ArgumentParser(description="Train baseline/noise_only/noise_consistency for rice stage classification.")
     parser.add_argument("--config", type=str, default="configs/baseline_res224.yaml", help="Path to YAML config.")
     parser.add_argument("--data_root", type=str, default=None, help="Optional override for data.data_root.")
     parser.add_argument("--resolution", type=int, default=None, help="Optional override for data.resolution.")
@@ -29,10 +32,16 @@ def parse_args() -> argparse.Namespace:
         "--mode",
         type=str,
         default=None,
-        choices=["baseline", "noise_only"],
+        choices=sorted(_SUPPORTED_MODES),
         help="Optional override for experiment.mode.",
     )
     parser.add_argument("--sigma", type=float, default=None, help="Optional override for experiment.sigma.")
+    parser.add_argument(
+        "--consistency_lambda",
+        type=float,
+        default=None,
+        help="Optional override for experiment.consistency_lambda.",
+    )
     parser.add_argument("--experiment_name", type=str, default=None, help="Optional override for experiment.name.")
     parser.add_argument(
         "--run_test_after_train",
@@ -44,8 +53,8 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def _format_sigma_for_name(sigma: float) -> str:
-    return f"{sigma:g}"
+def _format_float_for_name(value: float) -> str:
+    return f"{value:g}"
 
 
 def main() -> None:
@@ -79,25 +88,37 @@ def main() -> None:
 
     mode_overridden = args.mode is not None
     sigma_overridden = args.sigma is not None
+    lambda_overridden = args.consistency_lambda is not None
 
     if mode_overridden:
         config.experiment.mode = args.mode
     if sigma_overridden:
         config.experiment.sigma = args.sigma
+    if lambda_overridden:
+        config.experiment.consistency_lambda = args.consistency_lambda
 
-    if config.experiment.mode not in {"baseline", "noise_only"}:
+    if config.experiment.mode not in _SUPPORTED_MODES:
         raise ValueError(
-            "This training entry supports only mode in {'baseline', 'noise_only'}. "
+            "This training entry supports mode in {'baseline', 'noise_only', 'noise_consistency'}. "
             f"Got mode={config.experiment.mode}"
         )
     if config.experiment.sigma < 0:
         raise ValueError(f"experiment.sigma must be >= 0, got {config.experiment.sigma}")
+    if config.experiment.consistency_lambda < 0:
+        raise ValueError(
+            f"experiment.consistency_lambda must be >= 0, got {config.experiment.consistency_lambda}"
+        )
 
     if args.experiment_name is not None:
         config.experiment.name = args.experiment_name
-    elif mode_overridden or sigma_overridden or resolution_overridden or input_size_overridden:
-        if config.experiment.mode == "noise_only":
-            sigma_name = _format_sigma_for_name(config.experiment.sigma)
+    elif mode_overridden or sigma_overridden or lambda_overridden or resolution_overridden or input_size_overridden:
+        sigma_name = _format_float_for_name(config.experiment.sigma)
+        lambda_name = _format_float_for_name(config.experiment.consistency_lambda)
+        if config.experiment.mode == "noise_consistency":
+            config.experiment.name = (
+                f"noise_consistency_res{config.data.resolution}_sigma{sigma_name}_lambda{lambda_name}"
+            )
+        elif config.experiment.mode == "noise_only":
             config.experiment.name = f"noise_only_res{config.data.resolution}_sigma{sigma_name}"
         else:
             config.experiment.name = f"baseline_resnetrs50_res{config.data.resolution}"
@@ -157,6 +178,11 @@ def main() -> None:
             device=device,
             scaler=scaler,
             use_amp=use_amp,
+            mode=config.experiment.mode,
+            sigma=config.experiment.sigma,
+            consistency_lambda=config.experiment.consistency_lambda,
+            mean=config.data.mean,
+            std=config.data.std,
         )
         val_metrics = evaluate(
             model=model,
@@ -223,7 +249,7 @@ def main() -> None:
     if not best_ckpt_path.exists():
         raise FileNotFoundError("Best checkpoint not found after training.")
 
-    # test 仅用于最终评估，不参与本轮 sigma 参数筛选。
+    # test 仅用于最终评估，不参与本轮参数筛选。
     ckpt = torch.load(best_ckpt_path, map_location=device)
     model.load_state_dict(ckpt["model_state_dict"])
     test_metrics = evaluate(

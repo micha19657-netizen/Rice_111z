@@ -41,7 +41,7 @@ def build_transforms(
     mode: str,
     sigma: float,
 ):
-    if mode not in {"baseline", "noise_only"}:
+    if mode not in {"baseline", "noise_only", "noise_consistency"}:
         raise ValueError(f"Unsupported mode for data transforms: {mode}")
 
     train_ops = [
@@ -49,7 +49,8 @@ def build_transforms(
         transforms.RandomHorizontalFlip(p=0.5),
         transforms.ToTensor(),
     ]
-    # 只在 noise_only 的训练输入上加噪；val/test 始终保持干净输入。
+    # noise_only: 在数据增强阶段直接注入噪声。
+    # noise_consistency: 训练循环里构造 x'，这里保持干净输入。
     if mode == "noise_only":
         train_ops.append(AddGaussianNoise(sigma))
     train_ops.append(transforms.Normalize(mean=mean, std=std))

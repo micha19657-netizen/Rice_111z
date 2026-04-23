@@ -1,4 +1,4 @@
-from __future__ import annotations
+﻿from __future__ import annotations
 
 from contextlib import nullcontext
 from typing import Dict, List, Optional
@@ -7,7 +7,31 @@ import torch
 from torch import nn
 from torch.utils.data import DataLoader
 
+from src.losses import consistency_mse_loss
 from src.metrics import compute_metrics
+
+
+_SUPPORTED_MODES = {"baseline", "noise_only", "noise_consistency"}
+
+
+def _build_noisy_view_pre_normalize_then_normalize(
+    images_norm: torch.Tensor,
+    sigma: float,
+    mean: List[float],
+    std: List[float],
+) -> torch.Tensor:
+    """
+    对已归一化张量构造 x'，等价于: ToTensor -> AddNoise -> Normalize。
+    """
+    if sigma == 0:
+        return images_norm
+
+    mean_t = torch.as_tensor(mean, device=images_norm.device, dtype=images_norm.dtype).view(1, -1, 1, 1)
+    std_t = torch.as_tensor(std, device=images_norm.device, dtype=images_norm.dtype).view(1, -1, 1, 1)
+
+    images_01 = images_norm * std_t + mean_t
+    images_01_noisy = torch.clamp(images_01 + torch.randn_like(images_01) * sigma, min=0.0, max=1.0)
+    return (images_01_noisy - mean_t) / std_t
 
 
 def train_one_epoch(
@@ -18,7 +42,19 @@ def train_one_epoch(
     device: torch.device,
     scaler: Optional[torch.amp.GradScaler] = None,
     use_amp: bool = False,
+    mode: str = "baseline",
+    sigma: float = 0.0,
+    consistency_lambda: float = 0.0,
+    mean: Optional[List[float]] = None,
+    std: Optional[List[float]] = None,
 ) -> float:
+    if mode not in _SUPPORTED_MODES:
+        raise ValueError(f"Unsupported training mode: {mode}")
+    if sigma < 0:
+        raise ValueError(f"sigma must be >= 0, got {sigma}")
+    if consistency_lambda < 0:
+        raise ValueError(f"consistency_lambda must be >= 0, got {consistency_lambda}")
+
     model.train()
     running_loss = 0.0
     total_samples = 0
@@ -28,11 +64,22 @@ def train_one_epoch(
         targets = targets.to(device, non_blocking=True)
 
         optimizer.zero_grad(set_to_none=True)
-        # 仅在 CUDA + 配置开启时启用 AMP，CPU 路径保持普通精度。
         autocast_ctx = torch.amp.autocast("cuda") if use_amp else nullcontext()
         with autocast_ctx:
-            logits = model(images)
-            loss = criterion(logits, targets)
+            if mode == "noise_consistency":
+                if mean is None or std is None:
+                    raise ValueError("mean/std must be provided when mode='noise_consistency'.")
+
+                logits_clean, features_clean = model(images, return_features=True)
+                noisy_images = _build_noisy_view_pre_normalize_then_normalize(images, sigma=sigma, mean=mean, std=std)
+                _, features_noisy = model(noisy_images, return_features=True)
+
+                ce_loss = criterion(logits_clean, targets)
+                cons_loss = consistency_mse_loss(features_clean, features_noisy)
+                loss = ce_loss + consistency_lambda * cons_loss
+            else:
+                logits = model(images)
+                loss = criterion(logits, targets)
 
         if scaler is not None and use_amp:
             scaler.scale(loss).backward()
