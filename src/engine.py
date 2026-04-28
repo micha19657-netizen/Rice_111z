@@ -103,8 +103,23 @@ def evaluate(
     criterion: nn.Module,
     device: torch.device,
     class_names: List[str],
+    noisy_eval: bool = False,
+    eval_sigma: float = 0.0,
+    mean: Optional[List[float]] = None,
+    std: Optional[List[float]] = None,
 ) -> Dict:
     # 统一用于 val/test：返回 loss、acc、macro-f1、report、confusion matrix。
+    if noisy_eval:
+        if eval_sigma <= 0:
+            raise ValueError(f"eval_sigma must be > 0 when noisy_eval=True, got {eval_sigma}")
+        if mean is None or std is None:
+            raise ValueError("mean/std must be provided when noisy_eval=True.")
+        eval_mean = mean
+        eval_std = std
+    else:
+        eval_mean = None
+        eval_std = None
+
     model.eval()
     running_loss = 0.0
     total_samples = 0
@@ -115,7 +130,18 @@ def evaluate(
         images = images.to(device, non_blocking=True)
         targets = targets.to(device, non_blocking=True)
 
-        logits = model(images)
+        if noisy_eval:
+            assert eval_mean is not None and eval_std is not None
+            images_for_model = _build_noisy_view_pre_normalize_then_normalize(
+                images,
+                sigma=eval_sigma,
+                mean=eval_mean,
+                std=eval_std,
+            )
+        else:
+            images_for_model = images
+
+        logits = model(images_for_model)
         loss = criterion(logits, targets)
 
         preds = torch.argmax(logits, dim=1)

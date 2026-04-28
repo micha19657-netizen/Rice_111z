@@ -38,6 +38,19 @@ def parse_args() -> argparse.Namespace:
         default=None,
         help="Optional override for experiment.consistency_lambda.",
     )
+    parser.add_argument(
+        "--noisy_eval",
+        type=str,
+        default="false",
+        choices=["true", "false"],
+        help="Whether to enable noisy evaluation at eval time.",
+    )
+    parser.add_argument(
+        "--eval_sigma",
+        type=float,
+        default=None,
+        help="Noise sigma used when --noisy_eval=true. Falls back to config.experiment.sigma if not provided.",
+    )
     parser.add_argument("--output_dir", type=str, default=None, help="Where to save metrics/report/cm artifacts.")
     return parser.parse_args()
 
@@ -90,6 +103,17 @@ def main() -> None:
             f"experiment.consistency_lambda must be >= 0, got {config.experiment.consistency_lambda}"
         )
 
+    noisy_eval = args.noisy_eval.lower() == "true"
+    if noisy_eval:
+        eval_sigma = args.eval_sigma if args.eval_sigma is not None else config.experiment.sigma
+        if eval_sigma <= 0:
+            raise ValueError(
+                f"Invalid noisy eval sigma: {eval_sigma}. "
+                "When --noisy_eval=true, provide --eval_sigma > 0 or ensure config.experiment.sigma > 0."
+            )
+    else:
+        eval_sigma = 0.0
+
     device = resolve_device(config.train.device)
     # 评估依然从现有 split 目录读取，保持和训练边界一致。
     data_bundle = build_dataloaders(config)
@@ -113,6 +137,10 @@ def main() -> None:
         criterion=criterion,
         device=device,
         class_names=data_bundle.class_names,
+        noisy_eval=noisy_eval,
+        eval_sigma=eval_sigma,
+        mean=config.data.mean,
+        std=config.data.std,
     )
 
     if args.output_dir is not None:
@@ -120,12 +148,14 @@ def main() -> None:
     else:
         out_dir = ckpt_path.parent.parent / "metrics"
 
-    save_eval_artifacts(metrics, data_bundle.class_names, out_dir, prefix=f"{args.split}_eval")
+    prefix = f"noisy_{args.split}_eval" if noisy_eval else f"{args.split}_eval"
+    save_eval_artifacts(metrics, data_bundle.class_names, out_dir, prefix=prefix)
 
     print(f"[Info] Device: {device}")
     print(f"[Info] Model backend at eval time: {backend}")
+    eval_tag = f"noisy_{args.split}" if noisy_eval else args.split
     print(
-        f"[{args.split}] "
+        f"[{eval_tag}] "
         f"loss={metrics['loss']:.5f}, "
         f"accuracy={metrics['accuracy']:.5f}, "
         f"macro_f1={metrics['macro_f1']:.5f}"
